@@ -1,0 +1,1141 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>yolo-rust · 本地推理台</title>
+<style>
+  :root {
+    --paper:#e7e6e2;
+    --panel:#f3f2ee;
+    --board:#dcdbd6;
+    --field:#fbfaf7;
+    --ink:#1d1f22;
+    --ink-2:#5e636b;
+    --ink-3:#8a8e95;
+    --rule:#c9c7c1;
+    --rule-2:#aeaba4;
+    --signal:#a93c15;
+    --signal-2:#d0541f;
+    --ok:#2f6b4f;
+    --err:#9c2c1f;
+    --mono:"Cascadia Mono","Consolas","SFMono-Regular",ui-monospace,monospace;
+    --display:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",sans-serif;
+    --body:"Segoe UI","Helvetica Neue",Arial,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { height:100%; }
+  body {
+    margin:0; height:100vh;
+    display:grid; grid-template-rows:52px minmax(0,1fr) 30px;
+    background:var(--paper); color:var(--ink);
+    font:13px/1.45 var(--body);
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  header { display:flex; align-items:center; gap:12px; padding:0 18px; background:var(--panel); border-bottom:1px solid var(--rule-2); min-width:0; }
+  .mark { font:700 15px var(--display); letter-spacing:.2em; white-space:nowrap; }
+  .mark em { font-style:normal; color:var(--signal); }
+  .divider { width:1px; height:16px; background:var(--rule); }
+  .sub { font:10px var(--mono); color:var(--ink-3); letter-spacing:.14em; white-space:nowrap; }
+  .applied { margin-left:auto; font:11px var(--mono); color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:55%; }
+
+  /* ---------- 主体 ---------- */
+  main { display:grid; grid-template-columns:300px minmax(0,1fr); min-height:0; }
+  .controls { background:var(--panel); border-right:1px solid var(--rule-2); padding:0 16px 20px; overflow-y:auto; }
+
+  .sec-title { display:flex; align-items:center; gap:8px; margin:18px 0 10px; font:600 10px var(--display); letter-spacing:.18em; text-transform:uppercase; color:var(--ink-2); }
+  .sec-title::after { content:""; flex:1; height:1px; background:var(--rule); }
+
+  .modes { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--rule-2); background:var(--field); }
+  .modes button { padding:7px 4px; border:0; border-right:1px solid var(--rule); border-bottom:1px solid var(--rule); background:transparent; color:var(--ink-2); font:12px var(--body); cursor:pointer; }
+  .modes button:hover { background:#efeee9; color:var(--ink); }
+  .modes button:nth-child(2n) { border-right:0; }
+  .modes button:nth-child(n+3) { border-bottom:0; }
+  .modes button.active { background:var(--ink); color:var(--field); }
+
+  .drop { margin-top:10px; padding:18px 10px; background:var(--field); border:1px solid var(--rule-2); text-align:center; color:var(--ink-2); font-size:12px; cursor:pointer; }
+  .drop:hover { border-color:var(--ink); color:var(--ink); }
+  .drop small { display:block; margin-top:4px; font:10px var(--mono); color:var(--ink-3); letter-spacing:.04em; }
+  .sample { width:100%; margin-top:6px; padding:6px 8px; background:transparent; border-color:var(--rule); color:var(--ink-2); font-size:11px; }
+  .sample:hover:not(:disabled) { border-color:var(--ink); color:var(--ink); }
+
+  .field { display:block; margin:12px 0 4px; font:10px var(--mono); letter-spacing:.06em; color:var(--ink-2); text-transform:uppercase; }
+  select, input[type=text], input[type=number] {
+    width:100%; height:30px; padding:0 8px;
+    background:var(--field); border:1px solid var(--rule-2); border-radius:0;
+    color:var(--ink); font:12px var(--body);
+  }
+
+  button { font:12px var(--body); color:var(--ink); background:var(--field); border:1px solid var(--rule-2); border-radius:0; padding:7px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--ink); }
+  button:active:not(:disabled) { transform:translateY(1px); }
+  button:disabled { color:var(--ink-3); background:transparent; border-color:var(--rule); cursor:default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--signal-2); outline-offset:1px; }
+
+  .btnrow { display:flex; gap:6px; margin-top:12px; }
+  .btnrow button { flex:1; }
+
+  .range-row { display:flex; align-items:center; gap:10px; }
+  input[type=range] { flex:1; height:16px; margin:0; accent-color:var(--signal); }
+  .range-val { width:36px; text-align:right; font:11px var(--mono); color:var(--ink); font-variant-numeric:tabular-nums; }
+
+  .check { display:flex; align-items:center; gap:8px; margin-top:14px; font-size:12px; cursor:pointer; user-select:none; }
+  .check input { width:14px; height:14px; margin:0; accent-color:var(--signal); }
+
+  #execute { width:100%; height:38px; margin-top:16px; background:var(--ink); border-color:var(--ink); color:var(--field); font-weight:600; letter-spacing:.06em; }
+  #execute:hover:not(:disabled) { background:#000; }
+  #execute:disabled { background:var(--rule); border-color:var(--rule); color:var(--ink-3); }
+  #execute.dirty { outline:2px solid var(--signal-2); outline-offset:2px; }
+
+  .hint { margin-top:8px; font:10px/1.6 var(--mono); color:var(--ink-3); letter-spacing:.02em; }
+
+  /* ---------- 画面台 ---------- */
+  .stage { display:flex; flex-direction:column; min-width:0; min-height:0; padding:16px 16px 12px; background:var(--paper); }
+  #board {
+    position:relative; flex:1; min-height:0; overflow:hidden;
+    border:1px solid var(--rule-2);
+    background-color:var(--board);
+    background-image:
+      linear-gradient(to right, rgba(29,31,34,.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(29,31,34,.05) 1px, transparent 1px);
+    background-size:24px 24px;
+  }
+  .reg { position:absolute; width:11px; height:11px; border:0 solid var(--ink-3); pointer-events:none; }
+  .reg.tl { top:9px; left:9px; border-top-width:1px; border-left-width:1px; }
+  .reg.tr { top:9px; right:9px; border-top-width:1px; border-right-width:1px; }
+  .reg.bl { bottom:9px; left:9px; border-bottom-width:1px; border-left-width:1px; }
+  .reg.br { bottom:9px; right:9px; border-bottom-width:1px; border-right-width:1px; }
+
+  #frame { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:22px; }
+  #canvas { display:block; max-width:100%; max-height:100%; background:#111316; border:1px solid var(--ink); box-shadow:6px 6px 0 rgba(29,31,34,.10); }
+  /* 视频元素不能 display:none——部分浏览器不会为不可见元素解码帧，drawImage 会拿到空白。 */
+  #videoEl { position:fixed; left:-9999px; top:0; width:2px; height:2px; opacity:0; pointer-events:none; }
+  .empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:20px; color:var(--ink-3); font-size:12px; text-align:center; pointer-events:none; }
+  .empty b { font:600 10px var(--display); letter-spacing:.24em; color:var(--ink-2); }
+
+  .transport { display:flex; align-items:center; justify-content:center; gap:6px; padding-top:10px; }
+  .transport button { min-width:84px; }
+  #timeLabel { margin-left:8px; font:11px var(--mono); color:var(--ink-2); font-variant-numeric:tabular-nums; }
+
+  /* ---------- 状态栏 ---------- */
+  footer { display:flex; align-items:center; gap:8px; padding:0 14px; background:var(--panel); border-top:1px solid var(--rule-2); font:11px var(--mono); color:var(--ink-2); min-width:0; white-space:nowrap; }
+  .dot { flex:none; width:7px; height:7px; background:var(--ink-3); }
+  .dot[data-kind=ok] { background:var(--ok); }
+  .dot[data-kind=busy], .dot[data-kind=live] { background:var(--signal-2); animation:blink 1.1s steps(2,end) infinite; }
+  .dot[data-kind=dirty] { background:var(--signal-2); }
+  .dot[data-kind=err] { background:var(--err); }
+  #statusText { overflow:hidden; text-overflow:ellipsis; color:var(--ink); }
+  .readout { margin-left:auto; display:flex; align-items:center; gap:10px; overflow:hidden; }
+  .readout b { font-weight:600; color:var(--ink); }
+  .readout .sep { color:var(--ink-3); }
+  @keyframes blink { 50% { opacity:.2; } }
+
+  .veil { position:fixed; inset:0; z-index:50; display:flex; align-items:center; justify-content:center; background:rgba(231,230,226,.86); border:2px dashed var(--signal); color:var(--signal); font:600 13px var(--display); letter-spacing:.16em; text-transform:uppercase; }
+
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+
+  @media (max-width:860px) {
+    body { height:auto; min-height:100vh; grid-template-rows:52px auto 30px; }
+    main { grid-template-columns:1fr; }
+    .controls { border-right:0; border-bottom:1px solid var(--rule-2); }
+    .stage { min-height:420px; }
+    #board { min-height:300px; }
+    footer { position:sticky; bottom:0; }
+    .readout { display:none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">YOLO<em>—</em>RUST</div>
+  <div class="divider"></div>
+  <div class="sub">本地推理台 / LOCAL</div>
+  <div class="applied" id="appliedLabel">未加载模型</div>
+</header>
+
+<main>
+  <aside class="controls">
+    <div class="sec-title">输入</div>
+    <div class="modes" id="modes">
+      <button data-mode="image" class="active" aria-pressed="true">图片</button>
+      <button data-mode="video" aria-pressed="false">视频</button>
+      <button data-mode="webcam" aria-pressed="false">摄像头</button>
+      <button data-mode="stream" aria-pressed="false">网络流</button>
+    </div>
+
+    <div id="sec-image">
+      <div class="drop" id="imgDrop">拖入图片，或点击选择<small>JPG · PNG · WEBP</small></div>
+      <input type="file" id="imgFile" accept="image/*" hidden />
+      <button class="sample" id="sampleImage">载入示例图片</button>
+    </div>
+
+    <div id="sec-video" hidden>
+      <div class="drop" id="vidDrop">选择视频文件<small>浏览器本地解码 · 不上传原件</small></div>
+      <input type="file" id="vidFile" accept="video/*" hidden />
+      <button class="sample" id="sampleVideo">载入示例视频</button>
+      <video id="videoEl" muted playsinline></video>
+      <div class="hint">载入后用下方按钮或 ← → 逐帧查看</div>
+    </div>
+
+    <div id="sec-webcam" hidden>
+      <label class="field" for="camIndex">摄像头索引</label>
+      <input type="number" id="camIndex" value="0" min="0" step="1" />
+      <div class="btnrow">
+        <button id="camStart">开始</button>
+        <button id="camStop" disabled>停止</button>
+      </div>
+      <div class="hint">实时推流需要构建时启用 video（FFmpeg）</div>
+    </div>
+
+    <div id="sec-stream" hidden>
+      <label class="field" for="streamUrl">流地址 / RTSP · RTMP · HTTP</label>
+      <input type="text" id="streamUrl" placeholder="rtsp://..." />
+      <div class="btnrow">
+        <button id="streamStart">开始</button>
+        <button id="streamStop" disabled>停止</button>
+      </div>
+      <div class="hint">实时推流需要构建时启用 video（FFmpeg）</div>
+    </div>
+
+    <div class="sec-title">模型与参数</div>
+    <label class="field" for="task">任务</label>
+    <select id="task"></select>
+    <label class="field" for="model">模型</label>
+    <select id="model"></select>
+    <label class="field" for="device">执行设备</label>
+    <select id="device"></select>
+
+    <label class="field" for="conf">置信度阈值</label>
+    <div class="range-row">
+      <input type="range" id="conf" min="0.01" max="0.9" step="0.01" value="0.25" />
+      <span class="range-val" id="confVal">0.25</span>
+    </div>
+
+    <label class="field" for="iou">NMS IoU</label>
+    <div class="range-row">
+      <input type="range" id="iou" min="0.1" max="0.95" step="0.01" value="0.7" />
+      <span class="range-val" id="iouVal">0.70</span>
+    </div>
+
+    <label class="check"><input type="checkbox" id="track" /> 开启 ByteTrack 追踪</label>
+    <button id="execute">执行推理</button>
+  </aside>
+
+  <section class="stage">
+    <div id="board">
+      <span class="reg tl"></span><span class="reg tr"></span><span class="reg bl"></span><span class="reg br"></span>
+      <div id="frame">
+        <canvas id="canvas" width="800" height="500"></canvas>
+        <div class="empty" id="empty"><b>NO SIGNAL</b><span>选择输入，或把文件拖到这里</span></div>
+      </div>
+    </div>
+    <div class="transport" id="transport" hidden>
+      <button id="stepBack">← 上一帧</button>
+      <button id="playBtn">播放</button>
+      <button id="stepFwd">下一帧 →</button>
+      <span id="timeLabel">0:00.000 / 0:00.000</span>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span class="dot" id="statusDot" data-kind="idle"></span>
+  <span id="statusText" role="status" aria-live="polite">正在连接服务…</span>
+  <div class="readout" id="readout"></div>
+</footer>
+
+<div class="veil" id="veil" hidden>松手载入</div>
+
+<script>
+(() => {
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d');
+const COLORS = ['#c4471b','#2f6b9e','#2e7d4f','#8a5cb8','#a8761a','#b24a6b','#3f7b78','#6b6e33'];
+const TASK_CN = {
+  det:'检测', detect:'检测', seg:'分割', segment:'分割', cls:'分类', classify:'分类',
+  pose:'姿态', obb:'旋转框', depth:'深度', sem:'语义分割', semantic:'语义分割'
+};
+const taskCn = (t) => TASK_CN[String(t || '').toLowerCase()] || String(t || '');
+const TASK_DIR_ALIAS = { detect: 'det', segment: 'seg', classify: 'cls', semantic: 'sem' };
+
+/* 从模型路径取任务目录：优先看父目录（兼容 /opt/.../det/x.onnx），
+   取不到时用模型声明的任务兜底（兼容裸文件名 yolo26n.onnx）。 */
+function taskDirOf(path, hint) {
+  const parts = String(path || '').split('/').filter(Boolean);
+  const parent = parts.length >= 2 ? parts[parts.length - 2].toLowerCase() : '';
+  if (TASK_CN[parent]) return parent;
+  const h = String(hint || '').toLowerCase();
+  if (TASK_CN[h]) return TASK_DIR_ALIAS[h] || h;
+  return '';
+}
+
+const S = {
+  mode: 'image',
+  imageFile: null,
+  videoLoaded: false,
+  videoReady: false,
+  playing: false,
+  timer: null,
+  inflight: false,
+  ws: null,
+  live: null,
+  gotFrame: false,
+  frameTimer: null,
+  pendingPlay: false,
+  lastMs: null,
+  size: null,
+  hasContent: false,
+  busy: false,
+  models: [],
+  service: {
+    model: null, device: 'cpu', conf: 0.25, iou: 0.7, track: false,
+    loading: false, provider: null, task: null, error: null, backends: ['cpu']
+  }
+};
+
+/* ---------- 小工具 ---------- */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function setMessage(text, kind = 'idle') {
+  $('statusText').textContent = text;
+  $('statusDot').dataset.kind = kind;
+}
+
+function setApplied() {
+  const s = S.service;
+  $('appliedLabel').textContent = s.model ? `${taskCn(s.task)} · ${s.model}` : '未加载模型';
+}
+
+function setReadout() {
+  const s = S.service;
+  const bits = [];
+  if (s.task) bits.push(`task<b>${esc(s.task)}</b>`);
+  if (s.device) bits.push(`dev<b>${esc(s.device)}</b>`);
+  if (s.provider) bits.push(`ep<b>${esc(s.provider.replace(/ExecutionProvider$/, ''))}</b>`);
+  if (S.size) bits.push(`<b>${S.size[0]}×${S.size[1]}</b>`);
+  if (S.lastMs != null) bits.push(`<b>${S.lastMs}</b>ms`);
+  $('readout').innerHTML = bits.join('<span class="sep">·</span>');
+}
+
+function readyText() {
+  const s = S.service;
+  if (s.loading) return '模型加载中…';
+  if (s.error) return '加载失败: ' + s.error;
+  if (s.provider) return `就绪 · ${taskCn(s.task)} · ${s.provider}`;
+  return '未加载模型 · 选择模型后点击执行推理';
+}
+
+/* ---------- 模型列表 ---------- */
+async function loadModels() {
+  const r = await fetch('/api/models');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const data = await r.json();
+  S.models = (data.models || []).map((p) => ({
+    path: p,
+    dir: taskDirOf(p),
+    name: p.split('/').pop()
+  }));
+  fillTasks();
+}
+
+function fillTasks() {
+  const sel = $('task');
+  const current = sel.value;
+  const dirs = [...new Set(S.models.map((m) => m.dir).filter(Boolean))];
+  sel.innerHTML = '<option value="">— 选择任务 —</option>';
+  for (const d of dirs) {
+    const o = document.createElement('option');
+    o.value = d;
+    o.textContent = `${taskCn(d)} (${d})`;
+    sel.appendChild(o);
+  }
+  if (current && dirs.includes(current)) sel.value = current;
+}
+
+function fillModels(dir, preferred) {
+  const sel = $('model');
+  sel.innerHTML = '';
+  for (const m of S.models.filter((m) => m.dir === dir)) {
+    const o = document.createElement('option');
+    o.value = m.path; o.textContent = m.name;
+    sel.appendChild(o);
+  }
+
+  // 已应用但不在 models/ 扫描结果里的模型（Docker 的 /opt 绝对路径、自动下载的裸文件名）也要保留。
+  const applied = S.service.model;
+  if (applied && taskDirOf(applied, S.service.task) === dir &&
+      ![...sel.options].some((o) => o.value === applied)) {
+    const o = document.createElement('option');
+    o.value = applied; o.textContent = applied.split('/').pop();
+    sel.appendChild(o);
+  }
+
+  if (!sel.options.length) {
+    const o = document.createElement('option');
+    o.value = ''; o.textContent = '— 没有模型 —';
+    sel.appendChild(o);
+    return;
+  }
+  if (preferred && [...sel.options].some((o) => o.value === preferred)) sel.value = preferred;
+  else sel.selectedIndex = 0;
+}
+
+function selectExisting(path, taskHint) {
+  if (!path) return;
+  const dir = taskDirOf(path, taskHint);
+  if (!dir) {
+    // 判断不出任务：只保证模型出现在下拉里，不改任务选择。
+    if (![...$('model').options].some((o) => o.value === path)) {
+      const o = document.createElement('option');
+      o.value = path; o.textContent = path.split('/').pop();
+      $('model').appendChild(o);
+    }
+    $('model').value = path;
+    return;
+  }
+  if (![...$('task').options].some((o) => o.value === dir)) {
+    const o = document.createElement('option');
+    o.value = dir; o.textContent = `${taskCn(dir)} (${dir})`;
+    $('task').appendChild(o);
+  }
+  $('task').value = dir;
+  fillModels(dir, path);
+  if (![...$('model').options].some((o) => o.value === path)) {
+    const o = document.createElement('option');
+    o.value = path; o.textContent = path.split('/').pop();
+    $('model').appendChild(o);
+  }
+  $('model').value = path;
+}
+
+function fillDevices(backends, current) {
+  const sel = $('device');
+  let list = (Array.isArray(backends) && backends.length)
+    ? backends.slice()
+    : [...sel.options].map((o) => o.value);
+  if (!list.length) list = ['cpu'];
+  const cur = current || sel.value || 'cpu';
+  sel.innerHTML = '';
+  for (const b of list) {
+    const o = document.createElement('option');
+    o.value = b; o.textContent = b;
+    sel.appendChild(o);
+  }
+  if (!list.includes(cur)) {
+    const o = document.createElement('option');
+    o.value = cur; o.textContent = cur;
+    sel.appendChild(o);
+  }
+  sel.value = cur;
+}
+
+/* ---------- 表单状态 ---------- */
+const form = () => ({
+  model: $('model').value,
+  device: $('device').value,
+  conf: +$('conf').value,
+  iou: +$('iou').value,
+  track: $('track').checked
+});
+
+function isDirty() {
+  const s = S.service;
+  if (!s.provider) return false;
+  const f = form();
+  return f.model !== s.model ||
+    f.device !== s.device ||
+    Math.abs(f.conf - s.conf) > 0.001 ||
+    Math.abs(f.iou - s.iou) > 0.001 ||
+    f.track !== s.track;
+}
+
+function refreshDirty() {
+  if (S.busy) return;
+  const dirty = isDirty();
+  $('execute').classList.toggle('dirty', dirty);
+  if (dirty) setMessage('参数已修改 · 点击「执行推理」生效', 'dirty');
+  else setMessage(readyText(), S.service.error ? 'err' : (S.service.provider ? 'ok' : 'idle'));
+}
+
+/* ---------- 画布 ---------- */
+function fitCanvas(w, h) {
+  if (!w || !h) return;
+  const scale = Math.min(960 / w, 760 / h, 1);
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  S.size = [w, h];
+  setReadout();
+}
+
+function showContent() {
+  if (S.hasContent) return;
+  S.hasContent = true;
+  $('empty').hidden = true;
+}
+
+const trails = new Map();
+let frameCounter = 0;
+
+function updateTrails(dets) {
+  frameCounter++;
+  for (const d of dets) {
+    const id = d.track_id;
+    if (!Number.isInteger(id) || id < 0) continue;
+    const cx = (d.box.x1 + d.box.x2) / 2;
+    const cy = (d.box.y1 + d.box.y2) / 2;
+    let t = trails.get(id);
+    if (!t) { t = { points: [], lastFrame: frameCounter }; trails.set(id, t); }
+    t.points.push({ x: cx, y: cy });
+    if (t.points.length > 30) t.points.shift();
+    t.lastFrame = frameCounter;
+  }
+  for (const [id, t] of trails) {
+    if (frameCounter - t.lastFrame > 30) trails.delete(id);
+  }
+}
+
+function draw(img, dets, withTrails) {
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  if (withTrails) {
+    for (const [id, t] of trails) {
+      if (t.points.length < 2) continue;
+      ctx.beginPath();
+      ctx.strokeStyle = COLORS[id % COLORS.length];
+      ctx.lineWidth = 1.5;
+      t.points.forEach((p, i) => {
+        const x = p.x * canvas.width, y = p.y * canvas.height;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+  }
+
+  ctx.font = '12px "Cascadia Mono", Consolas, monospace';
+  for (const d of dets) {
+    const b = d.box;
+    const x = b.x1 * canvas.width, y = b.y1 * canvas.height;
+    const w = (b.x2 - b.x1) * canvas.width, h = (b.y2 - b.y1) * canvas.height;
+    const color = COLORS[d.class % COLORS.length];
+    const id = Number.isInteger(d.track_id) && d.track_id >= 0 ? ` #${d.track_id}` : '';
+    const label = `${d.name}${id} ${(d.confidence * 100).toFixed(0)}%`;
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+
+    const tw = ctx.measureText(label).width + 8;
+    const ty = Math.max(0, y - 18);
+    ctx.fillStyle = 'rgba(17,19,22,.92)';
+    ctx.fillRect(x, ty, tw, 18);
+    ctx.fillStyle = color;
+    ctx.fillText(label, x + 4, ty + 13);
+  }
+}
+
+function base64ToBlob(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: 'image/jpeg' });
+}
+
+function summary(result) {
+  if (Array.isArray(result.detections)) {
+    const n = result.detections.length;
+    const tracked = result.detections.filter((d) => Number.isInteger(d.track_id) && d.track_id >= 0).length;
+    return `${n} 个目标${tracked ? ` · ${tracked} 条轨迹` : ''}`;
+  }
+  if (result.masks && result.masks.count != null) return `分割 · ${result.masks.count} 个实例`;
+  if (result.keypoints && result.keypoints.count != null) return `姿态 · ${result.keypoints.count} 人`;
+  if (Array.isArray(result.obb)) return `旋转框 · ${result.obb.length} 个`;
+  if (result.depth) {
+    const a = Number(result.depth.min_m), b = Number(result.depth.max_m);
+    return `深度 ${Number.isFinite(a) ? a.toFixed(2) : '?'} – ${Number.isFinite(b) ? b.toFixed(2) : '?'} m`;
+  }
+  if (result.semantic) return `语义分割 · ${(result.semantic.classes || []).length} 类`;
+  if (result.probs && result.probs.top1) {
+    return `分类 · ${result.probs.top1.name} ${(result.probs.top1.confidence * 100).toFixed(0)}%`;
+  }
+  return '推理完成';
+}
+
+/* annotated：服务端渲染好的整图可视化（掩码 / 关键点 / 旋转框 / 深度 / 语义 / 分类）。
+   只有纯 detect 才在前端自己画框——这样追踪轨迹和 track_id 的显示不受影响。 */
+function renderResult(blob, result, annotated) {
+  const dets = result.detections || [];
+  const boxOnly = dets.length > 0 && !result.masks && !result.keypoints && !result.obb;
+  const useAnnotated = annotated && !boxOnly;
+  const display = useAnnotated ? base64ToBlob(annotated) : blob;
+  const url = URL.createObjectURL(display);
+  const img = new Image();
+  img.onload = () => {
+    fitCanvas(img.naturalWidth, img.naturalHeight);
+    if (useAnnotated) {
+      trails.clear();
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    } else {
+      const trailsOn = dets.some((d) => Number.isInteger(d.track_id) && d.track_id >= 0);
+      updateTrails(dets);
+      draw(img, dets, trailsOn);
+    }
+    URL.revokeObjectURL(url);
+    showContent();
+  };
+  img.onerror = () => URL.revokeObjectURL(url);
+  img.src = url;
+}
+
+/* ---------- 推理 ---------- */
+async function inferBlob(blob) {
+  const t0 = performance.now();
+  const r = await fetch('/api/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: blob
+  });
+  if (!r.ok) throw new Error(((await r.text()) || ('HTTP ' + r.status)).trim());
+  const data = await r.json();
+  S.lastMs = Math.round(performance.now() - t0);
+  setReadout();
+  return data;
+}
+
+async function runImage(file, force = false) {
+  if (S.busy && !force) return;
+  S.imageFile = file;
+  trails.clear();
+
+  // 先把原图贴上去，让「看到的就是要推理的那张」。
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    fitCanvas(img.naturalWidth, img.naturalHeight);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    showContent();
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = () => URL.revokeObjectURL(url);
+  img.src = url;
+
+  if (!S.service.provider && !S.service.loading) {
+    setMessage('尚未加载模型 · 先选择模型并点击执行推理', 'err');
+    return;
+  }
+
+  setMessage('推理中…', 'busy');
+  try {
+    const data = await inferBlob(file);
+    renderResult(file, data.results?.[0] || {}, data.annotated);
+    setMessage(summary(data.results?.[0] || {}), 'ok');
+  } catch (e) {
+    setMessage('推理失败: ' + e.message, 'err');
+  }
+}
+
+/* ---------- 视频 ---------- */
+function updateTransport() {
+  $('transport').hidden = !(S.mode === 'video' && S.videoLoaded);
+}
+
+function loadVideo(file, autoPlay = false) {
+  const v = $('videoEl');
+  if (v.src) URL.revokeObjectURL(v.src);
+  pause(true);
+  S.videoLoaded = false;
+  S.videoReady = false;
+  trails.clear();
+  updateTransport();
+
+  v.src = URL.createObjectURL(file);
+  v.loop = autoPlay; // 内置示例只有 3 秒，循环播放方便反复观察追踪
+  v.load();
+  v.onloadedmetadata = () => {
+    fitCanvas(v.videoWidth, v.videoHeight);
+    updateTime();
+  };
+  v.onloadeddata = () => {
+    if (S.videoReady) return;
+    S.videoReady = true;
+    S.videoLoaded = true;
+    updateTransport();
+    setMessage('视频已载入 · 空格播放，← → 逐帧', 'ok');
+    showVideoFrame();
+    if (autoPlay) play();
+    else sampleVideoFrame();
+  };
+  v.onended = () => pause();
+  setMessage('正在载入视频…', 'busy');
+}
+
+function showVideoFrame() {
+  const v = $('videoEl');
+  if (!v.videoWidth) return;
+  fitCanvas(v.videoWidth, v.videoHeight);
+  ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+  showContent();
+}
+
+async function inferVideoFrame() {
+  const v = $('videoEl');
+  if (!S.videoLoaded || !v.videoWidth) return;
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.92));
+  const data = await inferBlob(blob);
+  renderResult(blob, data.results?.[0] || {}, data.annotated);
+  updateTime();
+}
+
+async function sampleVideoFrame() {
+  if (S.inflight || !S.videoLoaded) return;
+  if (!S.service.provider) {
+    setMessage(S.service.loading ? '模型加载中…' : '尚未加载模型 · 先点击执行推理', 'err');
+    return;
+  }
+  S.inflight = true;
+  try {
+    await inferVideoFrame();
+  } catch (e) {
+    pause();
+    setMessage('推理失败: ' + e.message, 'err');
+  } finally {
+    S.inflight = false;
+  }
+}
+
+function play() {
+  const v = $('videoEl');
+  if (!S.videoLoaded) return;
+  if (S.service.loading) {
+    S.pendingPlay = true;
+    setMessage('模型加载中 · 完成后自动播放', 'busy');
+    return;
+  }
+  if (!S.service.provider) {
+    setMessage('尚未加载模型 · 先点击执行推理', 'err');
+    return;
+  }
+  if (v.ended) v.currentTime = 0;
+  v.play().catch(() => {});
+  S.playing = true;
+  $('playBtn').textContent = '暂停';
+  setMessage('播放中 · 按空格暂停', 'busy');
+  if (S.timer) clearInterval(S.timer);
+  S.timer = setInterval(sampleVideoFrame, 140);
+}
+
+function pause(silent) {
+  const v = $('videoEl');
+  if (v) v.pause();
+  S.playing = false;
+  $('playBtn').textContent = '播放';
+  if (S.timer) { clearInterval(S.timer); S.timer = null; }
+  if (!silent && S.mode === 'video' && S.videoLoaded) setMessage('已暂停 · ← → 逐帧', 'ok');
+}
+
+/* 示例视频在模型还在加载时被点击：加载完成后自动接着播。 */
+function pendingPlayCheck() {
+  if (!S.pendingPlay) return;
+  if (!(S.videoLoaded && S.service.provider && !S.service.loading)) return;
+  S.pendingPlay = false;
+  if (!S.playing) play();
+}
+
+function fmtTime(t) {
+  const m = Math.floor(t / 60);
+  const s = t % 60;
+  return `${m}:${s.toFixed(3).padStart(6, '0')}`;
+}
+
+function updateTime() {
+  const v = $('videoEl');
+  $('timeLabel').textContent = `${fmtTime(v.currentTime)} / ${fmtTime(v.duration || 0)}`;
+}
+
+function step(delta) {
+  const v = $('videoEl');
+  if (!S.videoLoaded) return;
+  pause(true);
+  const dur = v.duration || 0;
+  const target = Math.max(0, Math.min(dur > 0 ? dur - 0.001 : 0, v.currentTime + delta));
+  v.onseeked = () => {
+    v.onseeked = null;
+    updateTime();
+    setMessage('逐帧查看 · ' + fmtTime(target), 'ok');
+    showVideoFrame();
+    sampleVideoFrame();
+  };
+  v.currentTime = target;
+}
+
+/* ---------- 实时流 ---------- */
+async function startLive(type, path) {
+  if (S.live) await stopLive(true);
+  const startBtn = type === 'webcam' ? $('camStart') : $('streamStart');
+  const stopBtn = type === 'webcam' ? $('camStop') : $('streamStop');
+  startBtn.disabled = true;
+  setMessage('正在连接输入源…', 'busy');
+  try {
+    const r = await fetch('/api/stream/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, path })
+    });
+    if (!r.ok) throw new Error(((await r.text()) || ('HTTP ' + r.status)).trim());
+    S.live = { type, startBtn, stopBtn };
+    S.gotFrame = false;
+    stopBtn.disabled = false;
+    connectWs();
+    setMessage('已连接 · 等待第一帧', 'busy');
+    clearTimeout(S.frameTimer);
+    S.frameTimer = setTimeout(() => {
+      if (S.live && !S.gotFrame) setMessage('已连接但没有帧 · 确认模型已加载、输入源可用', 'err');
+    }, 6000);
+  } catch (e) {
+    startBtn.disabled = false;
+    setMessage('启动失败: ' + e.message, 'err');
+  }
+}
+
+async function stopLive(quiet) {
+  clearTimeout(S.frameTimer);
+  if (S.ws) {
+    const w = S.ws;
+    S.ws = null;
+    w.onclose = null;
+    w.onmessage = null;
+    w.close();
+  }
+  if (S.live) {
+    try { await fetch('/api/stream/stop', { method: 'POST' }); } catch {}
+    S.live.startBtn.disabled = false;
+    S.live.stopBtn.disabled = true;
+    S.live = null;
+  }
+  if (!quiet) setMessage('已停止', 'idle');
+}
+
+function connectWs() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  S.ws = ws;
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === 'string') return;
+    if (ev.data.byteLength < 5) return;
+    const view = new DataView(ev.data);
+    const n = view.getUint32(0, true);
+    let result;
+    try {
+      result = JSON.parse(new TextDecoder().decode(new Uint8Array(ev.data, 4, n)));
+    } catch { return; }
+    S.gotFrame = true;
+    const jpeg = new Blob([new Uint8Array(ev.data, 4 + n)], { type: 'image/jpeg' });
+    renderResult(jpeg, result);
+    setMessage('实时推理 · ' + summary(result), 'live');
+  };
+  ws.onclose = () => {
+    if (S.ws !== ws) return;
+    S.ws = null;
+    if (S.live) {
+      const l = S.live;
+      S.live = null;
+      l.startBtn.disabled = false;
+      l.stopBtn.disabled = true;
+      setMessage('实时流已断开', 'err');
+    }
+  };
+  ws.onerror = () => {};
+}
+
+/* ---------- 应用配置 ---------- */
+async function applyConfig() {
+  if (S.busy) return;
+  const f = form();
+  if (!f.model) { setMessage('先选择任务和模型', 'err'); return; }
+
+  const t0 = performance.now();
+  S.busy = true;
+  $('execute').disabled = true;
+  $('execute').textContent = '加载模型…';
+  $('execute').classList.remove('dirty');
+  setMessage('正在加载模型 · 首次使用 DirectML / CUDA 可能需要数秒', 'busy');
+
+  try {
+    const r = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(f)
+    });
+    if (!r.ok) throw new Error(((await r.text()) || '加载失败').trim());
+    const s = await r.json();
+    S.service = { ...S.service, ...s };
+    S.lastMs = null;
+    setApplied();
+    setReadout();
+    setMessage(`已应用 · ${taskCn(s.task)} · ${s.provider || s.device} · ${Math.round(performance.now() - t0)} ms`, 'ok');
+    await rerun();
+    pendingPlayCheck();
+  } catch (e) {
+    setMessage('加载失败: ' + e.message, 'err');
+    try { await refreshStatus(); } catch {}
+    setApplied();
+    setReadout();
+  } finally {
+    S.busy = false;
+    $('execute').disabled = false;
+    $('execute').textContent = '执行推理';
+    $('execute').classList.toggle('dirty', isDirty());
+  }
+}
+
+function rerun() {
+  if (S.mode === 'image' && S.imageFile) return runImage(S.imageFile, true);
+  if (S.mode === 'video' && S.videoLoaded) return sampleVideoFrame();
+  return Promise.resolve();
+}
+
+/* ---------- 状态同步 ---------- */
+async function refreshStatus() {
+  const r = await fetch('/api/status');
+  if (!r.ok) throw new Error('状态查询失败');
+  const s = await r.json();
+  S.service = s;
+  return s;
+}
+
+function syncControls(updateForm) {
+  const s = S.service;
+  fillDevices(s.backends, s.device);
+  if (updateForm) {
+    if (s.model) selectExisting(s.model, s.task);
+    if (s.conf != null) {
+      $('conf').value = s.conf;
+      $('confVal').textContent = Number(s.conf).toFixed(2);
+    }
+    if (s.iou != null) {
+      $('iou').value = s.iou;
+      $('iouVal').textContent = Number(s.iou).toFixed(2);
+    }
+    $('track').checked = !!s.track;
+  }
+  setApplied();
+  setReadout();
+}
+
+function pickDefaults() {
+  if ($('task').value) return;
+  const first = [...$('task').options].find((o) => o.value);
+  if (first) {
+    $('task').value = first.value;
+    fillModels(first.value);
+  }
+}
+
+async function pollLoading() {
+  S.busy = true;
+  $('execute').disabled = true;
+  $('execute').textContent = '加载模型…';
+  setMessage('服务正在加载模型…', 'busy');
+
+  for (let i = 0; i < 120; i++) {
+    await sleep(500);
+    let s;
+    try { s = await refreshStatus(); } catch { continue; }
+    if (!s.loading) {
+      S.busy = false;
+      $('execute').disabled = false;
+      $('execute').textContent = '执行推理';
+      syncControls(true);
+      setMessage(readyText(), s.error ? 'err' : 'ok');
+      pendingPlayCheck();
+      return;
+    }
+  }
+  S.busy = false;
+  $('execute').disabled = false;
+  $('execute').textContent = '执行推理';
+  setMessage('加载超时 · 查看终端日志', 'err');
+}
+
+/* ---------- 输入方式 ---------- */
+function setMode(m) {
+  if (m !== S.mode) {
+    if (S.mode === 'video') pause(true);
+    if ((S.mode === 'webcam' || S.mode === 'stream') && S.live) stopLive(true);
+  }
+  S.mode = m;
+  document.querySelectorAll('#modes button').forEach((b) => {
+    const on = b.dataset.mode === m;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  for (const x of ['image', 'video', 'webcam', 'stream']) $('sec-' + x).hidden = x !== m;
+  updateTransport();
+
+  if (S.busy) return;
+  if (m === 'video' && !S.videoLoaded) setMessage('选择视频文件后可按帧查看', 'idle');
+  else if (m === 'webcam') setMessage('输入摄像头索引后点「开始」', 'idle');
+  else if (m === 'stream') setMessage('填写流地址后点「开始」', 'idle');
+  else refreshDirty();
+}
+
+/* ---------- 拖放 ---------- */
+function hasFiles(e) {
+  return Array.from(e.dataTransfer?.types || []).includes('Files');
+}
+let dragDepth = 0;
+
+window.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  $('veil').hidden = false;
+});
+window.addEventListener('dragover', (e) => {
+  if (hasFiles(e)) e.preventDefault();
+});
+window.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $('veil').hidden = true;
+});
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('veil').hidden = true;
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  if (file.type.startsWith('image/')) {
+    setMode('image');
+    runImage(file);
+  } else if (file.type.startsWith('video/')) {
+    setMode('video');
+    loadVideo(file);
+  } else {
+    setMessage('不支持的文件类型: ' + (file.type || file.name), 'err');
+  }
+});
+
+/* ---------- 事件 ---------- */
+document.querySelectorAll('#modes button').forEach((b) => {
+  b.addEventListener('click', () => setMode(b.dataset.mode));
+});
+
+$('task').addEventListener('change', () => {
+  fillModels($('task').value);
+  refreshDirty();
+});
+$('model').addEventListener('change', refreshDirty);
+$('device').addEventListener('change', refreshDirty);
+$('conf').addEventListener('input', (e) => {
+  $('confVal').textContent = Number(e.target.value).toFixed(2);
+  refreshDirty();
+});
+$('iou').addEventListener('input', (e) => {
+  $('iouVal').textContent = Number(e.target.value).toFixed(2);
+  refreshDirty();
+});
+$('track').addEventListener('change', refreshDirty);
+$('execute').addEventListener('click', applyConfig);
+
+$('imgDrop').addEventListener('click', () => $('imgFile').click());
+$('imgFile').addEventListener('change', (e) => {
+  if (e.target.files[0]) runImage(e.target.files[0]);
+  e.target.value = '';
+});
+$('vidDrop').addEventListener('click', () => $('vidFile').click());
+$('vidFile').addEventListener('change', (e) => {
+  if (e.target.files[0]) loadVideo(e.target.files[0]);
+  e.target.value = '';
+});
+
+async function loadSample(kind) {
+  const label = kind === 'image' ? '图片' : '视频';
+  setMessage('载入示例' + label + '…', 'busy');
+  try {
+    const r = await fetch('/api/sample/' + kind);
+    if (!r.ok) throw new Error((await r.text()) || ('HTTP ' + r.status));
+    const blob = await r.blob();
+    if (kind === 'image') {
+      setMode('image');
+      await runImage(blob);
+    } else {
+      setMode('video');
+      loadVideo(blob, true);
+    }
+  } catch (e) {
+    setMessage('示例载入失败: ' + e.message, 'err');
+  }
+}
+
+$('sampleImage').addEventListener('click', () => loadSample('image'));
+$('sampleVideo').addEventListener('click', () => loadSample('video'));
+
+$('playBtn').addEventListener('click', () => (S.playing ? pause() : play()));
+$('stepBack').addEventListener('click', () => step(-1 / 30));
+$('stepFwd').addEventListener('click', () => step(1 / 30));
+
+$('camStart').addEventListener('click', () => startLive('webcam', $('camIndex').value));
+$('camStop').addEventListener('click', () => stopLive());
+$('streamStart').addEventListener('click', () => startLive('stream', $('streamUrl').value));
+$('streamStop').addEventListener('click', () => stopLive());
+
+window.addEventListener('keydown', (e) => {
+  const tag = String(e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  if (S.mode !== 'video' || !S.videoLoaded) return;
+  if (e.code === 'Space') {
+    if (tag === 'button') return; // 焦点在按钮上时交给按钮自己处理，避免触发两次
+    e.preventDefault();
+    S.playing ? pause() : play();
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    step(-1 / 30);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    step(1 / 30);
+  }
+});
+
+/* ---------- 启动 ---------- */
+(async function init() {
+  try {
+    await loadModels();
+  } catch (e) {
+    setMessage('模型列表读取失败: ' + e.message, 'err');
+  }
+
+  let s;
+  try {
+    s = await refreshStatus();
+  } catch (e) {
+    setMessage('无法连接服务: ' + e.message, 'err');
+    return;
+  }
+
+  syncControls(true);
+  updateTransport();
+
+  if (s.loading) { await pollLoading(); return; }
+  if (s.error) { setMessage('加载失败: ' + s.error, 'err'); return; }
+
+  pickDefaults();
+  setMessage(readyText(), s.provider ? 'ok' : 'idle');
+  refreshDirty();
+  pendingPlayCheck();
+})();
+})();
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@ use crate::config::AppConfig;
 use crate::error::{AppError, Result};
 use crate::output::Output;
 use crate::source::{open_source, resolve_source};
+use crate::tracking::{ByteTracker, TrackParams, track_boxes};
 
 /// 推理引擎。
 pub struct InferenceEngine;
@@ -19,6 +20,13 @@ impl InferenceEngine {
         let inference_config = config.inference.to_inference_config()?;
         let mut model = YOLOModel::load_with_config(&config.model.path, inference_config)?;
         let task = model.task().as_str().to_string();
+
+        // 追踪只对 detect 任务生效；一个 run = 一个输入源，共用一个 tracker。
+        let mut tracker = if config.track.enabled && task == "detect" {
+            Some(ByteTracker::new(TrackParams::default()))
+        } else {
+            None
+        };
 
         println!(
             "模型: {} | 任务: {} | 设备: {}",
@@ -76,7 +84,10 @@ impl InferenceEngine {
             let path = meta.path.clone();
             match model.predict_image(&image, path.clone()) {
                 Ok(results) => {
-                    for result in results {
+                    for mut result in results {
+                        if let (Some(t), Some(boxes)) = (tracker.as_mut(), result.boxes.as_ref()) {
+                            result.boxes = Some(track_boxes(boxes, t));
+                        }
                         output.handle(&result, &image, &meta)?;
                         processed += 1;
                     }
@@ -94,7 +105,10 @@ impl InferenceEngine {
         output.finish()?;
 
         let done = processed + failed;
-        println!("处理完成：成功 {} 张，失败 {} 张，共 {} 张。", processed, failed, done);
+        println!(
+            "处理完成：成功 {} 张，失败 {} 张，共 {} 张。",
+            processed, failed, done
+        );
         if failed > 0 && config.logging.verbose {
             eprintln!("失败详情见 stderr 之外的 results.json（failures 字段）。");
         }

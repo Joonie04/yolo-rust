@@ -1,0 +1,29 @@
+# 目标检测 + ByteTrack 追踪示例
+# 用法: cargo run -- config/detect_track.toml
+# 追踪对视频/流才有意义（跨帧稳定 id）；单图也能跑通，每框一个新鲜 track_id。
+
+[model]
+path = "models/det/yolo26n.onnx"
+
+[source]
+type = "image"
+path = "data/bus.jpg"
+
+[inference]
+device = "cpu"
+conf = 0.25
+iou = 0.7
+max_det = 300
+threads = 0
+rect = true
+
+[output]
+save_annotated = true
+save_json = true
+dir = "results"
+
+[logging]
+verbose = true
+
+[track]
+enabled = true

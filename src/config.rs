@@ -24,6 +24,9 @@ pub struct AppConfig {
     /// 日志配置（可选）。
     #[serde(default)]
     pub logging: LoggingConfig,
+    /// 追踪配置（可选）。
+    #[serde(default)]
+    pub track: TrackSettings,
 }
 
 impl AppConfig {
@@ -211,6 +214,21 @@ impl Default for LoggingConfig {
     }
 }
 
+/// ByteTrack 追踪配置（仅 `run`/`serve` 的 detect 任务生效）。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackSettings {
+    /// 是否开启追踪（detect 结果追加 `track_id`）。
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+impl Default for TrackSettings {
+    fn default() -> Self {
+        Self { enabled: false }
+    }
+}
+
 /// 基准测试配置（`cargo run -- bench config/bench.toml`）。
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -249,7 +267,9 @@ impl BenchConfig {
             return Err(AppError::Config("source.path 不能为空".into()));
         }
         if self.bench.warmup == 0 || self.bench.iterations == 0 {
-            return Err(AppError::Config("bench.warmup / bench.iterations 必须 ≥ 1".into()));
+            return Err(AppError::Config(
+                "bench.warmup / bench.iterations 必须 ≥ 1".into(),
+            ));
         }
         Ok(())
     }

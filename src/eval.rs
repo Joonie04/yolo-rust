@@ -2008,7 +2008,7 @@ mod tests {
         );
         // 内部像素中心在内，角点在外；4×4 共 16 像素被填。
         assert_eq!(mask[2 * w + 2], 1);
-        assert_eq!(mask[0 * w + 0], 0);
+        assert_eq!(mask[0], 0);
         assert_eq!(mask.iter().filter(|&&v| v == 1).count(), 16);
     }
 

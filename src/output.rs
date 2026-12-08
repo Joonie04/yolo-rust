@@ -9,13 +9,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use image::DynamicImage;
-use serde_json::{json, Value};
-use ultralytics_inference::{
-    Boxes, DepthMap, Keypoints, Masks, Obb, Probs, Results, SemanticMask, SourceMeta,
-};
+use serde_json::{Value, json};
 #[cfg(feature = "annotate")]
 use ultralytics_inference::annotate::annotate_image;
 use ultralytics_inference::io::SaveResults;
+use ultralytics_inference::{
+    Boxes, DepthMap, Keypoints, Masks, Obb, Probs, Results, SemanticMask, SourceMeta,
+};
 
 use crate::config::OutputConfig;
 use crate::error::Result;
@@ -70,7 +70,12 @@ impl Output {
     }
 
     /// 处理单个推理结果。
-    pub fn handle(&mut self, result: &Results, image: &DynamicImage, meta: &SourceMeta) -> Result<()> {
+    pub fn handle(
+        &mut self,
+        result: &Results,
+        image: &DynamicImage,
+        meta: &SourceMeta,
+    ) -> Result<()> {
         if self.verbose {
             println!(
                 "{}: {} ({:.1} ms)",
@@ -97,8 +102,7 @@ impl Output {
 
     /// 记录一个失败输入（解码失败或推理失败）。
     pub fn record_failure(&mut self, path: &str, error: &str) {
-        self.failures
-            .push(json!({ "path": path, "error": error }));
+        self.failures.push(json!({ "path": path, "error": error }));
     }
 
     /// 落盘 JSON 汇总（全部结果处理完后调用一次）。
@@ -122,54 +126,59 @@ impl Output {
 
     /// 把一个 `Results` 转成 JSON 值。
     fn result_to_json(&self, result: &Results, meta: &SourceMeta) -> Value {
-        let mut obj = serde_json::Map::new();
-        obj.insert("path".into(), json!(result.path));
-        obj.insert("frame_idx".into(), json!(meta.frame_idx));
-        obj.insert("fps".into(), json!(meta.fps));
-        obj.insert("task".into(), json!(self.task));
-        obj.insert(
-            "orig_shape".into(),
-            json!([result.orig_shape.0, result.orig_shape.1]),
-        );
-        obj.insert(
-            "inference_shape".into(),
-            json!([result.inference_shape.0, result.inference_shape.1]),
-        );
-        obj.insert(
-            "speed_ms".into(),
-            json!({
-                "preprocess": result.speed.preprocess,
-                "inference": result.speed.inference,
-                "postprocess": result.speed.postprocess,
-                "total": result.speed.total(),
-            }),
-        );
-
-        // 任务载荷：只写入当前任务实际填充的字段。
-        if let Some(boxes) = &result.boxes {
-            obj.insert("detections".into(), boxes_to_json(boxes, &result.names));
-        }
-        if let Some(masks) = &result.masks {
-            obj.insert("masks".into(), masks_to_json(masks));
-        }
-        if let Some(kpts) = &result.keypoints {
-            obj.insert("keypoints".into(), keypoints_to_json(kpts));
-        }
-        if let Some(obb) = &result.obb {
-            obj.insert("obb".into(), obb_to_json(obb, &result.names));
-        }
-        if let Some(probs) = &result.probs {
-            obj.insert("probs".into(), probs_to_json(probs, &result.names));
-        }
-        if let Some(sem) = &result.semantic_mask {
-            obj.insert("semantic".into(), semantic_to_json(sem, &result.names));
-        }
-        if let Some(depth) = &result.depth {
-            obj.insert("depth".into(), depth_to_json(depth));
-        }
-
-        Value::Object(obj)
+        result_to_json(result, &self.task, meta)
     }
+}
+
+/// 把一个 `Results` 转成 JSON 值（CLI 输出器与 web 服务共用）。
+pub fn result_to_json(result: &Results, task: &str, meta: &SourceMeta) -> Value {
+    let mut obj = serde_json::Map::new();
+    obj.insert("path".into(), json!(result.path));
+    obj.insert("frame_idx".into(), json!(meta.frame_idx));
+    obj.insert("fps".into(), json!(meta.fps));
+    obj.insert("task".into(), json!(task));
+    obj.insert(
+        "orig_shape".into(),
+        json!([result.orig_shape.0, result.orig_shape.1]),
+    );
+    obj.insert(
+        "inference_shape".into(),
+        json!([result.inference_shape.0, result.inference_shape.1]),
+    );
+    obj.insert(
+        "speed_ms".into(),
+        json!({
+            "preprocess": result.speed.preprocess,
+            "inference": result.speed.inference,
+            "postprocess": result.speed.postprocess,
+            "total": result.speed.total(),
+        }),
+    );
+
+    // 任务载荷：只写入当前任务实际填充的字段。
+    if let Some(boxes) = &result.boxes {
+        obj.insert("detections".into(), boxes_to_json(boxes, &result.names));
+    }
+    if let Some(masks) = &result.masks {
+        obj.insert("masks".into(), masks_to_json(masks));
+    }
+    if let Some(kpts) = &result.keypoints {
+        obj.insert("keypoints".into(), keypoints_to_json(kpts));
+    }
+    if let Some(obb) = &result.obb {
+        obj.insert("obb".into(), obb_to_json(obb, &result.names));
+    }
+    if let Some(probs) = &result.probs {
+        obj.insert("probs".into(), probs_to_json(probs, &result.names));
+    }
+    if let Some(sem) = &result.semantic_mask {
+        obj.insert("semantic".into(), semantic_to_json(sem, &result.names));
+    }
+    if let Some(depth) = &result.depth {
+        obj.insert("depth".into(), depth_to_json(depth));
+    }
+
+    Value::Object(obj)
 }
 
 /// 类别 ID → 名称，未知 ID 回退为数字字符串。
@@ -180,16 +189,17 @@ fn name_for(names: &HashMap<usize, String>, class_id: usize) -> String {
         .unwrap_or_else(|| class_id.to_string())
 }
 
-/// 检测框（detect / segment / pose 的 `boxes`）：归一化 xyxy。
+/// 检测框（detect / segment / pose 的 `boxes`）：归一化 xyxy；追踪结果追加 `track_id`。
 fn boxes_to_json(boxes: &Boxes, names: &HashMap<usize, String>) -> Value {
     let xyxyn = boxes.xyxyn();
     let conf = boxes.conf();
     let cls = boxes.cls();
+    let ids = boxes.id();
 
     let items: Vec<Value> = (0..boxes.len())
         .map(|i| {
             let class_id = cls[i] as usize;
-            json!({
+            let mut obj = json!({
                 "name": name_for(names, class_id),
                 "class": class_id,
                 "confidence": conf[i],
@@ -199,7 +209,11 @@ fn boxes_to_json(boxes: &Boxes, names: &HashMap<usize, String>) -> Value {
                     "x2": xyxyn[[i, 2]],
                     "y2": xyxyn[[i, 3]],
                 },
-            })
+            });
+            if let Some(ids) = &ids {
+                obj["track_id"] = json!(ids[i] as i64);
+            }
+            obj
         })
         .collect();
 

@@ -16,10 +16,13 @@
 | `yolo-rust <config.toml>` | 推理（单图/目录/glob/视频/流） | `results/<task>/<时间戳>/results.json` + 标注图/视频 |
 | `yolo-rust bench <config.toml>` | 工程基准 | `<bench.dir>/bench_report.json` |
 | `yolo-rust eval <config.toml>` | 精度评估 | `<eval.dir>/eval_report.json` |
+| `yolo-rust serve [--model x.onnx] [--device cpu\|directml:0\|cuda:0] [--track]` | 本地 web 推理服务（上传/热更/cam 实时/追踪） | 浏览器 `http://<host>:<port>`（默认 127.0.0.1:8000） |
+| `yolo-rust serve --demo` | 演示模式：自动选 yolo26n + 开追踪 + 内置示例图片/视频 | 同上，页面点「载入示例视频」即可看到轨迹 |
 
 - **输入**：`[source]` 的 `type` 决定 `image / directory / glob / video / webcam / stream`。
 - **输出目录**：推理结果固定落在 `results/<task>/<unix秒时间戳>/`（`[output].dir` 只改根，`<task>/<时间戳>` 由代码追加，见 `src/output.rs:build_run_dir`）。
 - **失败不中断**：批量/目录模式下单张失败记入 `results.json` 的 `failures` 字段，继续处理。
+- **serve 注意事项**：cam/视频/流实时需 `--features video`（FFmpeg，部署机上要装 FFmpeg 运行时）；图片上传路径不依赖它。追踪（`--track` 或前端开关）只对 detect 任务生效，detect 结果追加 `track_id`。热更模型/参数/任务经前端控制面板或 `POST /api/config`，内部重建 `YOLOModel`（无 setter）；该接口会等模型真正加载完成才返回，页面底部状态栏显示「加载中 / 已就绪 / 失败」，失败时回滚到上一个可用模型。设备下拉只列当前二进制编译进的后端（`/api/status` 的 `backends`），启动也可用 `--device` 指定。
 
 ## 2. 相对路径约束
 
@@ -85,6 +88,13 @@ cd $DEP
 ```
 
 ## 6. Docker 部署（可选，一键起）
+
+官方 CPU 演示镜像（镜像内已带 `yolo26n.onnx`，示例素材编译在二进制里）：
+
+```bash
+docker run --rm -p 8000:8000 ghcr.io/joonie04/yolo-rust:latest
+# 浏览器打开 http://127.0.0.1:8000 → 点「载入示例视频」
+```
 
 > ⚠️ AutoDL 容器本身就跑在 Docker 里，**不支持嵌套 Docker**（`docker` 命令不存在）。
 > 在 AutoDL 上请走 §5 裸机直跑；Docker 路径适用于自带 Docker 的 GPU 服务器或 Jetson。

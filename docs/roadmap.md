@@ -50,6 +50,8 @@
 | 4 | 精度评估（全任务指标 ✅） | 对标标注数据算 mAP/召回/mIoU/PCK/旋转 IoU | 1 |
 | 5 | GPU 与性能优化 ✅（DirectML 实测） | CUDA/TensorRT、batch、量化、跨设备对比 | 1, 3 |
 | 6 | 报告与部署 | 统一报告 + Jetson/服务器打包 + 接口决策 | 3, 4, 5 |
+| 7 | 开箱即用（1.0 → 1.5）✅ | 陌生人 10 分钟跑通 | 6 |
+| 8 | 追踪 + Web 服务（1.5 → 3.0）✅ | ByteTrack 追踪 + 本地 web 推理服务（上传/热更/cam 实时） | 1, 2 |
 
 > 阶段 1、2、3 相互独立，可并行推进；阶段 4 依赖 1（结构化输出是算精度的前提）；阶段 5 依赖 1、3（有了基准工具才能量化 GPU 收益）。
 
@@ -385,6 +387,21 @@
 - **bundled CPU ORT 库（2026-11-24）**：官方 ORT 1.28.0 的 GitHub/PyPI 发布已 404，故把 CPU 推理需要的 `libonnxruntime.so`（glibc 2.28）提取压缩成 9.8MB `third_party/onnxruntime-cpu-1.28.0.tgz` 入库，供 22.04 等旧 glibc 从源码构建（CUDA provider 279MB 超 GitHub 100MB 限制未入库）。
 
 **阶段 7 结论 ✅**：1.5「开箱即用」里程碑完成。四支柱（预编译二进制 / 一键 CLI / 多版本模型 / Docker+README+bench）全部落地；Windows 端到端实测通过，Linux 因 ORT 1.28.0 无 manylinux 官方发布而限定 glibc 2.39+（22.04 走 bundled 库源码构建）。
+
+### 阶段 8 — 追踪 + Web 服务（1.5 → 3.0，已完成 ✅）
+
+**定位**：原规划 ② 的差异化是「推理 + 追踪一体」。本阶段落地：自研 ByteTrack 追踪（放外层 `src/tracking/`）+ 本地 web 推理服务 `yolo-rust serve`（上传图/视频、cam 实时、热更模型/参数/任务）。多任务多窗并行（多个模型同时跑）明确延后到后续 3.x。
+
+**交付功能点 ✅（2026-11-27）**：
+- **ByteTrack 追踪（自研，`src/tracking/`）**：`kalman`（8 维 xyah 恒速卡尔曼）、`association`（自研匈牙利 + IoU，弃用 `lapjv` 因其依赖 ndarray 0.12 与 vendor 的 0.17 冲突）、`track`（STrack 状态机）、`mod`（两阶段关联）。class-agnostic、只做 detect（seg/pose/obb 追踪延后）。detect 结果 `Boxes` 重建成 N×7 带 `track_id`，JSON 每个 detection 追加 `track_id`（未确认目标为 -1）。单元测试 9 个（id 稳定性/遮挡找回/新目标分配/移除超时）。
+- **`yolo-rust serve` 本地 web 服务（axum）**：`POST /api/upload`（单图 → JSON）、`POST /api/config`（热更模型/参数/任务，重建模型）、`GET /api/status`、`POST /api/stream/{start,stop}`（视频/webcam/stream 实时）、`GET /ws`（WebSocket 推帧）。`server/worker.rs` 用独立 std 线程独占模型（规避 ORT 线程亲和），命令经 mpsc、流结果经 broadcast。单文件前端（`include_str!` 内嵌）：上传画框、cam/视频实时 + 轨迹线、控制面板热更。
+- **验证**：单图追踪 JSON 出 `track_id`（bus→1、persons→2/3/4、低置信 person→-1）；detect→segment 热切后上传返回 `masks:5`；webcam 缺 `--features video` 时返回明确错误；`cargo test --lib tracking` 全绿；`cargo check --features video` 通过（ffmpeg-sys-next 9.0.1）。
+- **界面与交互收口 ✅（2026-12-07）**：前端重做为「控制台 / 画面台 / 底部状态栏」三区（浅色图纸风，Bahnschrift + 等宽读数，去掉模板感）。设备下拉只列当前二进制编译进的后端（`/api/status.backends`）；`POST /api/config` 改为**等模型真正加载完成才返回**（worker 回传 `provider` / `task`），状态栏显示加载中 / 已就绪 / 失败，DirectML 首载不再"无声卡住"。加载失败回滚到上一份已生效状态，worker 里的旧模型继续可用。视频播放条仅在载入视频后出现（此前 `[hidden]` 被 `display:flex` 覆盖导致误显示），并支持空格播放、← → 逐帧；seg/pose/obb/depth/sem/cls 直接展示服务端标注图，detect 仍在前端画框以显示轨迹。
+- **5 分钟演示入口 ✅（2026-12-08）**：新增 `serve --demo`——自动选模型（本地 `models/det/yolo26n.onnx`，否则自动下载 `yolo26n.onnx`）、默认开追踪；示例图片/视频用 `include_bytes!` 内嵌并经 `/api/sample/{image,video}` 提供；前端加「载入示例图片 / 示例视频」，示例视频自动循环播放，模型加载中点播放会等加载完成再播。实测 headless Chrome 点击示例视频：810×1080 流，box 带 `#track_id` 与轨迹线，状态栏显示延迟与 provider。
+- **发布包与 Docker 演示 ✅（2026-12-08）**：release 归档从「只有二进制」改为「二进制 + `models/det/yolo26n.onnx` + `data/{bus.jpg,sample.mp4}` + `run-demo.cmd/.sh` + LICENSE/README」，解压双击即演示；`run-demo` 在仓库内也能用（自动找 `target/release|debug` 中较新的）。Docker 镜像 builder 预下载模型到 `/opt/yolo-rust/models/det`，默认 `CMD serve --demo --host 0.0.0.0 --model ...`，`docker run -p 8000:8000 ghcr.io/joonie04/yolo-rust:latest` 即演示。
+- **Docker 实测与修复 ✅（2026-12-08）**：本机 Docker Desktop（Linux 容器）构建 152MB 镜像并跑通：`/api/status` provider=CPU、track=true，bus.jpg 5 目标 4 轨迹，示例视频 52ms/帧。容器暴露并修复两处问题：① detect 不再生成服务端标注图（否则离线容器每帧重试下载 `Arial.ttf`，日志刷屏且拖慢视频）；② 前端按模型父目录识别任务（`/opt/.../det/...` 此前显示成 `opt (opt)`）。Dockerfile 加 cargo registry/target 缓存挂载，改业务代码只重编本 crate。
+
+**阶段 8 结论 ✅**：3.0「追踪 + web 一体」完成。差异化在自研 ByteTrack（推理 + 追踪一体），web 前端作为承载界面。多模型并行（多 Session 编排）、seg/pose/obb 追踪、无重载参数热更（vendor setter）留待 3.x。
 
 ---
 

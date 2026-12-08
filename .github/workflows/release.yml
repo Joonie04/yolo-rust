@@ -38,8 +38,21 @@ jobs:
       - name: Build (release, CPU, self-contained)
         run: cargo build --release --locked
 
-      - name: Package (single binary → tar.gz)
-        run: tar czf yolo-rust-linux-x64.tar.gz -C target/release yolo-rust
+      - name: Download demo model
+        run: |
+          mkdir -p pkg/models/det
+          curl -fL -o pkg/models/det/yolo26n.onnx \
+            https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.onnx
+
+      - name: Package (binary + model + demo assets + launcher)
+        run: |
+          mkdir -p pkg/yolo-rust-linux-x64/data
+          cp target/release/yolo-rust pkg/yolo-rust-linux-x64/
+          cp -r pkg/models pkg/yolo-rust-linux-x64/
+          cp data/bus.jpg data/sample.mp4 pkg/yolo-rust-linux-x64/data/
+          cp run-demo.sh LICENSE README.md pkg/yolo-rust-linux-x64/
+          chmod +x pkg/yolo-rust-linux-x64/yolo-rust pkg/yolo-rust-linux-x64/run-demo.sh
+          tar czf yolo-rust-linux-x64.tar.gz -C pkg yolo-rust-linux-x64
 
       - uses: actions/upload-artifact@v4
         with:
@@ -60,9 +73,16 @@ jobs:
       - name: Build (release, CPU, self-contained)
         run: cargo build --release --locked
 
-      - name: Package (single exe → zip)
+      - name: Package (exe + model + demo assets + launcher)
         shell: pwsh
-        run: Compress-Archive -Path target/release/yolo-rust.exe -DestinationPath yolo-rust-windows-x64.zip
+        run: |
+          $pkg = "pkg\yolo-rust-windows-x64"
+          New-Item -ItemType Directory -Force -Path "$pkg\models\det", "$pkg\data" | Out-Null
+          Copy-Item target\release\yolo-rust.exe $pkg\
+          curl.exe -fL -o "$pkg\models\det\yolo26n.onnx" https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.onnx
+          Copy-Item data\bus.jpg, data\sample.mp4 "$pkg\data\"
+          Copy-Item run-demo.cmd, LICENSE, README.md $pkg\
+          Compress-Archive -Path $pkg -DestinationPath yolo-rust-windows-x64.zip
 
       - uses: actions/upload-artifact@v4
         with:

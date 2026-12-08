@@ -3,6 +3,23 @@
 基于 [`ultralytics-inference`](vendor/inference)（ONNX Runtime）的配置驱动 YOLO 推理项目。
 通过 `config/*.toml` 调整要推理的模型、输入源、推理参数与输出形态，业务代码与推理逻辑解耦。
 
+## 30 秒看到「推理 + 追踪」
+
+```bash
+cargo run --release -- serve --demo
+```
+
+发布包（免装 Rust）：下载 `yolo-rust-windows-x64.zip` 或 `yolo-rust-linux-x64.tar.gz`，解压后运行
+`run-demo.cmd` / `./run-demo.sh`（包内已带 `yolo26n.onnx`、示例素材和启动器）。
+Docker：`docker run --rm -p 8000:8000 ghcr.io/joonie04/yolo-rust:latest`。
+
+打开 <http://127.0.0.1:8000>，点左侧「载入示例视频」，即可看到带 `#track_id` 的检测框和轨迹线。
+
+`--demo` 会自动选模型（优先本地 `models/det/yolo26n.onnx`，没有则自动下载 ~10MB）、默认开启 ByteTrack，
+示例图片/视频已编译进二进制，不依赖工作目录。Windows GPU 可加 `--features directml --device directml:0`。
+
+![追踪演示：示例视频 + ByteTrack track_id + 轨迹线](docs/demo.jpg)
+
 ## 快速开始
 
 **最快上手**：单图推理，无需写配置文件，直接出框 + JSON。
@@ -46,7 +63,9 @@ LD_LIBRARY_PATH="$PWD/onnxruntime-cpu-1.28.0/lib" target/release/yolo-rust --mod
 
 一键复现 CPU 基准：`scripts/bench.sh`（Linux/macOS）或 `scripts/bench.ps1`（Windows），自动下载模型 + 跑基准 + 出对比表。
 
-**Docker**（免装任何东西）：`docker run --rm -v "$PWD:/data" ghcr.io/joonie04/yolo-rust --model yolo26n.onnx --image data/bus.jpg`；或本机 `docker build -t yolo-rust .` 自建镜像。
+**Docker**（免装任何东西）：`docker run --rm -p 8000:8000 ghcr.io/joonie04/yolo-rust:latest` 直接起演示服务；
+单图推理 `docker run --rm -v "$PWD:/data" ghcr.io/joonie04/yolo-rust --model yolo26n.onnx --image data/bus.jpg`；
+或本机 `docker build -t yolo-rust .` 自建镜像。
 
 完整用法（配置文件，功能最全）：
 
@@ -91,6 +110,10 @@ cargo run --release --features video -- config/video.toml
 
 # 7. 统一报告（汇总 eval 精度 + bench 工程指标 + Python 参考 → docs/report.md）
 python -I utils/gen_report.py
+
+# 8. 本地 web 服务（上传图/视频、cam 实时、ByteTrack 追踪、热更模型/参数）
+cargo run -- serve --model models/det/yolo26n.onnx --track
+# 浏览器打开 http://127.0.0.1:8000；视频/摄像头实时需 --features video
 ```
 
 输出写入 `results/<task>/<时间戳>/`：每张图的标注图（`*.jpg`）与汇总 `results.json`；
