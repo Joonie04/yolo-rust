@@ -400,6 +400,7 @@
 - **5 分钟演示入口 ✅（2026-12-08）**：新增 `serve --demo`——自动选模型（本地 `models/det/yolo26n.onnx`，否则自动下载 `yolo26n.onnx`）、默认开追踪；示例图片/视频用 `include_bytes!` 内嵌并经 `/api/sample/{image,video}` 提供；前端加「载入示例图片 / 示例视频」，示例视频自动循环播放，模型加载中点播放会等加载完成再播。实测 headless Chrome 点击示例视频：810×1080 流，box 带 `#track_id` 与轨迹线，状态栏显示延迟与 provider。
 - **发布包与 Docker 演示 ✅（2026-12-08）**：release 归档从「只有二进制」改为「二进制 + `models/det/yolo26n.onnx` + `data/{bus.jpg,sample.mp4}` + `run-demo.cmd/.sh` + LICENSE/README」，解压双击即演示；`run-demo` 在仓库内也能用（自动找 `target/release|debug` 中较新的）。Docker 镜像 builder 预下载模型到 `/opt/yolo-rust/models/det`，默认 `CMD serve --demo --host 0.0.0.0 --model ...`，`docker run -p 8000:8000 ghcr.io/joonie04/yolo-rust:latest` 即演示。
 - **Docker 实测与修复 ✅（2026-12-08）**：本机 Docker Desktop（Linux 容器）构建 152MB 镜像并跑通：`/api/status` provider=CPU、track=true，bus.jpg 5 目标 4 轨迹，示例视频 52ms/帧。容器暴露并修复两处问题：① detect 不再生成服务端标注图（否则离线容器每帧重试下载 `Arial.ttf`，日志刷屏且拖慢视频）；② 前端按模型父目录识别任务（`/opt/.../det/...` 此前显示成 `opt (opt)`）。Dockerfile 加 cargo registry/target 缓存挂载，改业务代码只重编本 crate。
+- **演示素材与发布帖 ✅（2026-12-14）**：新增 `docs/demo.gif`（1024×640 / 约 5.2s / 2.0MB，用 headless Chrome 实拍示例视频逐帧推理 + ByteTrack，帧间 `#track_id` 保持稳定，CPU 810×1080 约 70ms/帧），并放到 README 首屏；新增 `docs/showcase.md`（中文 V2EX/知乎 + 英文 r/rust/HN 发布帖草稿，含 demo 命令、能力、已知限制）。下一步进入 3.1「采用」：发帖收集第一批外部反馈，再按反馈决定 3.x 功能顺序（多模型并行 / seg-pose-obb 追踪 / 摄像头预编译）。
 
 **阶段 8 结论 ✅**：3.0「追踪 + web 一体」完成。差异化在自研 ByteTrack（推理 + 追踪一体），web 前端作为承载界面。多模型并行（多 Session 编排）、seg/pose/obb 追踪、无重载参数热更（vendor setter）留待 3.x。
 

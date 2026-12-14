@@ -18,7 +18,7 @@ Docker：`docker run --rm -p 8000:8000 ghcr.io/joonie04/yolo-rust:latest`。
 `--demo` 会自动选模型（优先本地 `models/det/yolo26n.onnx`，没有则自动下载 ~10MB）、默认开启 ByteTrack，
 示例图片/视频已编译进二进制，不依赖工作目录。Windows GPU 可加 `--features directml --device directml:0`。
 
-![追踪演示：示例视频 + ByteTrack track_id + 轨迹线](docs/demo.jpg)
+![追踪演示：点「载入示例视频」，逐帧推理并由 ByteTrack 分配稳定 track_id（#1、#2…）和轨迹线](docs/demo.gif)
 
 ## 快速开始
 
